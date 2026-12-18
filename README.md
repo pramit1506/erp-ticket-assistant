@@ -1,5 +1,30 @@
 # ERP ticket assistant
 
+## Quick review with Docker
+
+From the repository root, build the image once and run the full review offline.
+
+```sh
+docker build -t erp-ticket-assistant:review .
+docker run --rm --network none erp-ticket-assistant:review
+```
+
+The default command runs the tests, builds the SQLite index, predicts all practice tickets, checks their IDs, displays a client view, evaluates the assistant and validates the committed submission against the required format. Fresh predictions and metrics are temporary. The committed report and metrics stay unchanged.
+
+The offline citation hit rate was 0.80 in testing. The submitted 1.00 came from a Gemini-assisted run. To try that configuration, create a local `.env` from `.env.example`, set `GEMINI_API_KEY` and run the command below. Both prediction and evaluation can send ambiguous cases to Google and consume API quota. Results may vary.
+
+```sh
+docker run --rm --env-file .env erp-ticket-assistant:review
+```
+
+You can also override the default command, for example to check the submitted files alone.
+
+```sh
+docker run --rm erp-ticket-assistant:review python validation/validate_submission.py --submission submission/
+```
+
+## Local Python setup
+
 Use Python 3.11 or later (tested on 3.12). From the repository root run the setup commands once.
 
 ```sh
