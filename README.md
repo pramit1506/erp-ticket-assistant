@@ -1,6 +1,20 @@
 # ERP ticket assistant
 
-Run from the repository root with Python 3.10 or later. No packages, API keys or environment variables are needed.
+Use Python 3.11 or later (tested on 3.12). From the repository root run the setup commands once.
+
+```sh
+python -m venv .venv
+# PowerShell: .venv\Scripts\Activate.ps1
+# Bash: source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -c "from pathlib import Path; Path('.env').open('x').write(Path('.env.example').read_text())"
+```
+
+For live reranking, put your Gemini key in GEMINI_API_KEY in .env. Leave it empty for offline use. GEMINI_MODEL defaults to gemini-3.1-flash-lite. Use a free-tier project. Telemetry assumes zero cost and does not calculate paid billing. Environment variables override .env. Never commit that file.
+
+With a key, ambiguous cases can send the subject, description and non-developer candidate issue summaries to Google Gemini. Basic masking is incomplete. Use only approved data. No attachment field or developer solution is included. The remote model can only select a local option or decline. If the call fails or returns an invalid option, the assistant withholds advice. Inspect debug.gemini and telemetry in predictions for status and model usage. A timeout is retried once with a five-second socket timeout per attempt. Free access can be rate limited. Remote results may vary between runs.
+
+Run the following commands after setup.
 
 ```sh
 python -m solution index --tickets data/tickets/past_tickets.json
@@ -15,11 +29,11 @@ python validation/validate_submission.py --submission submission/ --predictions 
 
 Use Bash, Command Prompt or PowerShell 7 for the redirection above. The last command also checks the candidate-written report and will fail with an unfilled template.
 
-The index command saves the selected history in index/history.json. Search builds an in-memory word index from that history and the module notes at startup. Run index again after changing the history. Without a cache the default past tickets are used. The practice file supplies test inputs and evaluation labels only.
+The index command saves the selected history in index/history.sqlite3. Search builds an in-memory word index from that history and the module notes at startup. Run index again after changing the history. Without a cache the default past tickets are used. The practice file supplies test inputs and evaluation labels only.
 
 Keep predictions.jsonl private. It contains full technical repairs. Only share the output of view. The CLI assumes a trusted operator supplies identity and assignment. It does not authenticate users or protect against file access. The historical data included in this exercise is synthetic or anonymised.
 
-The local search score measures word overlap weighted by rarity, with a bonus for matching error codes. It is not a calibrated probability. Results may miss paraphrases and address only one issue in a multi-part ticket.
+TICKET_MODEL=lsa combines word overlap weighted by rarity (65%) with similarity from latent semantic analysis (35%), then boosts exact error codes. The model learns 48 dimensions from the historical tickets and module issues at startup. Set TICKET_MODEL=keyword and leave the API key empty to reproduce the word-only baseline. The confidence score is based on the local evidence. It is not a calibrated probability. Results may miss paraphrases and address only one issue in a multi-part ticket.
 
 ---
 

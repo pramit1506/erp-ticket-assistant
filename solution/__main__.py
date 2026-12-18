@@ -4,7 +4,8 @@ import sys
 from pathlib import Path
 
 from .assistant import predict, view
-from .search import CACHE, Search, history
+from .search import Search, history
+from .model import save
 
 
 def f1(pairs):
@@ -17,6 +18,10 @@ def evaluate(path):
     search = Search()
     rows = json.loads(path.read_text(encoding="utf-8-sig"))
     pairs = [(predict(search, r["input"]), r["gold"]) for r in rows]
+    for prediction, _ in pairs:
+        if "debug" in prediction:
+            print(prediction["ticket_id"], prediction["debug"]["gemini"],
+                  prediction["telemetry"], prediction["citations"], file=sys.stderr)
     n = len(pairs)
     if not n:
         raise ValueError("Empty evaluation data")
@@ -52,8 +57,7 @@ def main():
     args = parser.parse_args()
     if args.command == "index":
         rows = history(args.tickets)
-        CACHE.parent.mkdir(exist_ok=True)
-        CACHE.write_text(json.dumps(rows, sort_keys=True), encoding="utf8")
+        save(rows)
         Search()
     elif args.command == "evaluate":
         report = evaluate(args.gold)

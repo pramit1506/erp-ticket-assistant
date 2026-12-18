@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 PAST = Path("data/tickets/past_tickets.json")
-CACHE = Path("index/history.json")
+from .model import CACHE, LocalModel, read
 CODE = re.compile(r"\b[a-z]{2,6}(?:-[a-z]+)*-\d{3,}\b", re.I)
 PREFIX = dict(fin="finance", inv="inventory", sal="sales", prc="procurement",
               hr="hr_payroll", sys="other")
@@ -66,7 +66,7 @@ class Search:
     def __init__(self):
         self.docs = []
         self.postings = defaultdict(list)
-        for row in history(CACHE if CACHE.exists() else PAST):
+        for row in (read() if CACHE.exists() else history(PAST)):
             words = terms(description(row) + " " + row["root_cause"] + " " + row["solution"])
             module = module_for(words, row["module"])
             self.add(words, module, row["ticket_id"], row)
@@ -80,22 +80,32 @@ class Search:
         self.weights = {w: 1 + math.log(len(self.docs) / len(ids))
                         for w, ids in self.postings.items()}
 
+        self.model = LocalModel([
+            description(row) + " " + row.get("root_cause", "") + " " + row["solution"]
+            for _, _, _, row in self.docs])
+
     def add(self, words, module, source, row):
         for w in words:
             self.postings[w].append(len(self.docs))
         self.docs.append((words, module, source, row))
 
-    def rank(self, words):
+    def rank(self, words, text):
         hits = Counter(i for w in words for i in self.postings.get(w, ()))
         def weight(ws):
             return math.fsum(self.weights.get(w, 3) for w in ws)
         total = weight(words)
         matches = []
-        for i in hits:
+        semantic = self.model.scores(text)
+        candidates = set(hits)
+        if semantic is not None:
+            candidates.update(int(i) for i in semantic.argsort()[-5:])
+        for i in candidates:
             doc, module, source, row = self.docs[i]
             exact = any(c.lower() in words for c in row["error_codes"])
             overlap = weight(words & doc)
             score = overlap / math.sqrt(total * weight(doc))
+            if semantic is not None:
+                score = .65 * score + .35 * float(semantic[i])
             if exact:
                 score = .65 + .35 * score
             matches.append((score, i, hits[i], exact, module, source, row))

@@ -34,6 +34,13 @@ class TicketTests(unittest.TestCase):
         self.assertTrue(result["clarity"]["missing_information"])
         self.assertFalse(result["citations"])
 
+    def test_unsupported_complete_issue(self):
+        from unittest.mock import patch
+        with patch("solution.assistant.choose") as choose:
+            result = self.run_ticket("Shelf stock totals disagree across zones despite verified transfers")
+            self.assertFalse(result["citations"])
+            choose.assert_not_called()
+
     def test_manual(self):
         self.assertEqual(self.run_ticket("Please arrange training for HR")["visibility"], "manual")
 
@@ -54,3 +61,27 @@ class TicketTests(unittest.TestCase):
         self.assertEqual(ticket["ticket_id"], "T-90001")
         self.assertEqual(ticket["visibility"], "manual")
         self.assertIn("latency_ms", ticket["telemetry"])
+
+class GeminiTests(unittest.TestCase):
+    def test_restricted_candidate_never_sent(self):
+        from unittest.mock import patch
+        from solution.gemini import choose
+        with patch.dict("os.environ", GEMINI_API_KEY="test"), patch("solution.gemini.urlopen") as send:
+            self.assertIsNone(choose("example", [({"resolved_by_role": "developer"},)], {}))
+            send.assert_not_called()
+
+    def test_only_valid_option_accepted(self):
+        from unittest.mock import patch
+        from solution.gemini import choose
+        option = ({"resolved_by_role": "functional", "solution": "issue"},)
+        with (
+            patch.dict("os.environ", GEMINI_API_KEY="test", GEMINI_MODEL="gemini-3.1-flash-lite"),
+            patch("solution.gemini.urlopen") as send,
+        ):
+            for reply, expected in [("1", option), ("0", None), ("99", None), ("run code", None)]:
+                send.return_value.__enter__.return_value.read.return_value = json.dumps(
+                    {"candidates": [{"finishReason": "STOP",
+                                     "content": {"parts": [{"text": reply}]}}]})
+                self.assertEqual(choose("example", [option], {"model": "lsa"}), expected)
+            send.side_effect = TimeoutError()
+            self.assertIsNone(choose("example", [option], {}))

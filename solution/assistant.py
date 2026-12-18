@@ -1,6 +1,7 @@
 import re
 import time
 
+from .gemini import choose
 from .search import CODE, description, module_for, terms
 
 MANUAL = re.compile(
@@ -12,10 +13,10 @@ MANUAL = re.compile(
     r"licen[sc]e.{0,50}(?:cost|quote|price)|(?:connect|integrate).{0,30}(?:shop|website)", re.I)
 
 
-def analyze(search, ticket):
+def analyze(search, ticket, stats):
     text = description(ticket)
     words = terms(text)
-    ranked = search.rank(words)
+    ranked = search.rank(words, text)
     module = module_for(words, ticket.get("module"))
     scope = not MANUAL.search(text)
     gaps = re.search(
@@ -71,12 +72,30 @@ def analyze(search, ticket):
     score, _, count, exact, category, source, row = ranked[0]
     margin = score - ranked[1][0] if len(ranked) > 1 else score
     unknown_code = CODE.search(text) and not exact
-    if unknown_code or (not exact and (count < 3 or score < .32)) or margin < .015:
+    if unknown_code:
         return result
-    # A shared error code cannot override opposite business instructions.
     refusal = re.search(r"refus|reject|(?:not|never|cannot|don't) accept|send back", text, re.I)
-    if refusal and re.search(r"should be accepted|accept all", description(row), re.I):
+    def conflicts(item):
+        return refusal and re.search(r"should be accepted|accept all", description(item[-1]), re.I)
+
+    weak = (not exact and (count < 3 or score < .32)) or margin < .015
+    conflict = conflicts(ranked[0])
+    # A complete ticket with no strong match may describe an unsupported issue.
+    # Only request tentative advice for explicit gaps or contradictory precedents.
+    if weak and not (gaps or conflict):
         return result
+    if conflict or weak:
+        options = [item for item in ranked[:8] if item[0] >= .15 and item[2] >= 1
+                   and item[-1]["resolved_by_role"] != "developer" and not conflicts(item)
+                   and (not exact or item[4] == category)]
+        if row["resolved_by_role"] == "developer":
+            return result
+        choice = choose(description({k: ticket.get(k) for k in ("subject", "description")}),
+                        options, stats)
+        if choice is None:
+            return result
+        score, _, count, exact, category, source, row = choice
+        margin = 0
     result["classification"]["module"] = category
     note = source.startswith("MOD-")
     result["citations"] = [{"source_type": "module_note" if note else "ticket",
@@ -103,10 +122,11 @@ def analyze(search, ticket):
 
 def predict(search, ticket):
     start = time.perf_counter()
+    stats = dict(model=search.model.name, input_tokens=0, output_tokens=0, cost_usd=0)
     try:
         if not ticket.get("ticket_id"):
             raise ValueError("Missing ticket ID")
-        result = analyze(search, ticket)
+        result = analyze(search, ticket, stats)
     except Exception:
         result = dict(ticket_id=ticket.get("ticket_id", ""), confidence=0,
                       classification={"module": "other"}, requires_technical_team=False,
@@ -115,8 +135,9 @@ def predict(search, ticket):
                                    suggested_rewrite="Provide a valid subject and description."))
         result.update(visibility="manual", solution=None,
                       solvable_by_ai=dict(value=False, confidence=0, reason="Processing failed."))
-    result["telemetry"] = dict(model="local-tfidf", input_tokens=0, output_tokens=0,
-                               cost_usd=0, latency_ms=round((time.perf_counter()-start)*1000, 4))
+    if "gemini" in stats:
+        result["debug"] = {"gemini": stats.pop("gemini")}
+    result["telemetry"] = dict(stats, latency_ms=round((time.perf_counter()-start)*1000, 4))
     return result
 
 
