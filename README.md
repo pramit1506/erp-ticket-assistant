@@ -1,3 +1,28 @@
+# ERP ticket assistant
+
+Run from the repository root with Python 3.10 or later. No packages, API keys or environment variables are needed.
+
+```sh
+python -m solution index --tickets data/tickets/past_tickets.json
+python -c "import json;print(*[json.dumps(i['input']) for i in json.load(open('data/tickets/practice_tickets.json',encoding='utf8'))],sep='\n')" > my_tickets.jsonl
+python -m solution predict --input my_tickets.jsonl --output predictions.jsonl
+python -m solution view --predictions predictions.jsonl --ticket-id T-20003 --role client
+python -m solution view --predictions predictions.jsonl --ticket-id T-20003 --role developer --user dev_17 --assigned-to dev_17
+python -m solution evaluate --gold data/tickets/practice_tickets.json --out submission/metrics.json
+python -m unittest -v
+python validation/validate_submission.py --submission submission/ --predictions predictions.jsonl
+```
+
+Use Bash, Command Prompt or PowerShell 7 for the redirection above. The last command also checks the candidate-written report and will fail with an unfilled template.
+
+The index command saves the selected history in index/history.json. Search builds an in-memory word index from that history and the module notes at startup. Run index again after changing the history. Without a cache the default past tickets are used. The practice file supplies test inputs and evaluation labels only.
+
+Keep predictions.jsonl private. It contains full technical repairs. Only share the output of view. The CLI assumes a trusted operator supplies identity and assignment. It does not authenticate users or protect against file access. The historical data included in this exercise is synthetic or anonymised.
+
+The local search score measures word overlap weighted by rarity, with a bonus for matching error codes. It is not a calibrated probability. Results may miss paraphrases and address only one issue in a multi-part ticket.
+
+---
+
 # Intern Assignment: AI Support Ticket Assistant
 
 > ## Important: report writing rules
